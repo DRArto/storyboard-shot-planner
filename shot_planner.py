@@ -1,21 +1,97 @@
 #!/usr/bin/env python3
+"""Turn a script into a timed shot list, generation chunks and subtitles."""
 import argparse
-def plan(lines,duration=30.0,chunk=10.0,wps=2.5):
-    lines=[l.strip() for l in lines if l.strip()]
-    raw=[max(1.2,len(l.split())/wps) for l in lines]; total=sum(raw)
-    scale=duration/total if total else 1; shots=[]; t=0.0
-    for i,(line,r) in enumerate(zip(lines,raw),1):
-        d=round(r*scale,2); shots.append({"shot":i,"start":round(t,2),"end":round(t+d,2),"seconds":d,"chunk":int(t//chunk)+1,"line":line}); t+=d
-    return shots,total
+import json
+import sys
+
+
+def plan(lines, duration=30.0, chunk=10.0, wps=2.5):
+    if duration <= 0:
+        raise ValueError("--duration must be greater than 0")
+    if chunk <= 0:
+        raise ValueError("--chunk must be greater than 0")
+    if wps <= 0:
+        raise ValueError("--wps must be greater than 0")
+    lines = [l.strip() for l in lines if l.strip()]
+    if not lines:
+        raise ValueError("script is empty: add one narration line per shot")
+    raw = [max(1.2, len(l.split()) / wps) for l in lines]
+    total = sum(raw)
+    scale = duration / total
+    shots, t = [], 0.0
+    for i, (line, r) in enumerate(zip(lines, raw), 1):
+        d = round(r * scale, 2)
+        shots.append({"shot": i, "start": round(t, 2), "end": round(t + d, 2),
+                      "seconds": d, "chunk": int(t // chunk) + 1, "line": line})
+        t += d
+    return shots, total
+
+
 def ts(sec):
-    ms=int(round((sec-int(sec))*1000)); s=int(sec); return f"{s//3600:02d}:{s%3600//60:02d}:{s%60:02d},{ms:03d}"
-def to_srt(shots): return "\n\n".join(f"{s['shot']}\n{ts(s['start'])} --> {ts(s['end'])}\n{s['line']}" for s in shots)+"\n"
-def to_md(shots): return "| Shot | Time | Chunk | Line |\n|---|---|---|---|\n"+"\n".join(f"| {s['shot']} | {s['start']:.1f}-{s['end']:.1f}s | {s['chunk']} | {s['line']} |" for s in shots)+"\n"
-def main():
-    p=argparse.ArgumentParser(); p.add_argument("script"); p.add_argument("--duration",type=float,default=30); p.add_argument("--chunk",type=float,default=10); p.add_argument("--wps",type=float,default=2.5,help="narration words per second"); p.add_argument("--srt"); p.add_argument("--md")
-    a=p.parse_args(); lines=open(a.script).read().splitlines(); shots,raw=plan(lines,a.duration,a.chunk,wps=a.wps)
-    if raw>a.duration*1.15: print(f"WARNING: script naturally runs ~{raw:.0f}s for a {a.duration:.0f}s target. Cut words or speak faster.")
-    print(to_md(shots))
-    if a.srt: open(a.srt,"w").write(to_srt(shots)); print("Wrote",a.srt)
-    if a.md: open(a.md,"w").write(to_md(shots)); print("Wrote",a.md)
-if __name__=="__main__": main()
+    total_ms = int(round(sec * 1000))
+    s, ms = divmod(total_ms, 1000)
+    return f"{s // 3600:02d}:{s % 3600 // 60:02d}:{s % 60:02d},{ms:03d}"
+
+
+def to_srt(shots):
+    return "\n\n".join(
+        f"{s['shot']}\n{ts(s['start'])} --> {ts(s['end'])}\n{s['line']}"
+        for s in shots) + "\n"
+
+
+def to_md(shots):
+    rows = "\n".join(
+        f"| {s['shot']} | {s['start']:.1f}-{s['end']:.1f}s | {s['chunk']} "
+        f"| {s['line'].replace('|', chr(92) + '|')} |" for s in shots)
+    return "| Shot | Time | Chunk | Line |\n|---|---|---|---|\n" + rows + "\n"
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("script", help="text file, one narration line per shot")
+    p.add_argument("--duration", type=float, default=30, help="target seconds")
+    p.add_argument("--chunk", type=float, default=10,
+                   help="generation chunk size in seconds")
+    p.add_argument("--wps", type=float, default=2.5,
+                   help="narration words per second")
+    p.add_argument("--srt", help="also write subtitles to this .srt path")
+    p.add_argument("--md", help="also write the shot list to this .md path")
+    p.add_argument("--json", action="store_true",
+                   help="print the plan as JSON for pipelines instead of Markdown")
+    a = p.parse_args(argv)
+    try:
+        with open(a.script, encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+    except OSError as exc:
+        print(f"error: cannot read {a.script}: {exc.strerror}", file=sys.stderr)
+        return 2
+    try:
+        shots, raw = plan(lines, a.duration, a.chunk, wps=a.wps)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    warning = None
+    if raw > a.duration * 1.15:
+        warning = (f"script naturally runs ~{raw:.0f}s for a {a.duration:.0f}s "
+                   "target. Cut words or speak faster.")
+    if a.json:
+        print(json.dumps({"duration": a.duration, "chunk": a.chunk,
+                          "wps": a.wps, "natural_seconds": round(raw, 2),
+                          "warning": warning, "shots": shots}, indent=2))
+    else:
+        if warning:
+            print(f"WARNING: {warning}")
+        print(to_md(shots))
+    if a.srt:
+        with open(a.srt, "w", encoding="utf-8") as fh:
+            fh.write(to_srt(shots))
+        print("Wrote", a.srt, file=sys.stderr if a.json else sys.stdout)
+    if a.md:
+        with open(a.md, "w", encoding="utf-8") as fh:
+            fh.write(to_md(shots))
+        print("Wrote", a.md, file=sys.stderr if a.json else sys.stdout)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
