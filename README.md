@@ -11,7 +11,7 @@ python3 shot_planner.py examples/script.txt --duration 30 --srt output.srt --md 
 python3 shot_planner.py examples/script.txt --duration 30 --json   # pipe into your pipeline
 ```
 
-One line in the script = one shot / narration line.
+One line in the script = one shot / narration line. A line that is only `[pause]` (1 second) or `[pause 2.5]` is a silent beat: it keeps its exact seconds in the plan, the narration lines share the remaining time, and it gets no subtitle cue in the `.srt`.
 
 ## What it does
 - Estimates speaking time per line (words per second) and warns if the script is too long for the target duration.
@@ -23,4 +23,4 @@ One line in the script = one shot / narration line.
 ## Who this helps
 Short-video creators planning before generating: stickman explainers, story Shorts, boss-battle episodes, tutorials.
 
-Roadmap: pause markers, Hindi word-rate profiles, CSV storyboard import. MIT licensed.
+Roadmap: Hindi word-rate profiles, CSV storyboard import. MIT licensed.

@@ -51,6 +51,31 @@ class T(unittest.TestCase):
         self.assertEqual(len(data["shots"]), 2)
         self.assertAlmostEqual(data["shots"][-1]["end"], 30, delta=0.1)
 
+    def test_pause_keeps_exact_seconds(self):
+        s, raw = plan(["one two three four five", "[pause 2]",
+                       "six seven eight nine ten"], duration=12)
+        self.assertEqual(s[1]["seconds"], 2)
+        self.assertTrue(s[1]["pause"])
+        self.assertFalse(s[0]["pause"])
+        self.assertAlmostEqual(s[-1]["end"], 12, delta=0.1)
+        # Natural runtime counts the beat too: 2s speech + 2s pause + 2s.
+        self.assertAlmostEqual(raw, 6, delta=0.01)
+
+    def test_pause_default_and_srt_skips_it(self):
+        s, _ = plan(["hello world now", "[pause]", "vote lantern or sword"],
+                    duration=10)
+        self.assertEqual(s[1]["seconds"], 1)
+        srt = to_srt(s)
+        self.assertNotIn("[pause]", srt)
+        self.assertEqual(srt.count("-->"), 2)
+        self.assertTrue(srt.startswith("1\n"))
+
+    def test_pause_validation(self):
+        with self.assertRaises(ValueError):
+            plan(["hello world", "[pause 30]"], duration=30)
+        with self.assertRaises(ValueError):
+            plan(["[pause 2]", "[pause]"], duration=30)
+
     def test_cli_errors_are_clean(self):
         err = io.StringIO()
         with redirect_stderr(err):

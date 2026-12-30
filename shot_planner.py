@@ -2,7 +2,10 @@
 """Turn a script into a timed shot list, generation chunks and subtitles."""
 import argparse
 import json
+import re
 import sys
+
+PAUSE_RE = re.compile(r"^\[pause(?:\s+(\d+(?:\.\d+)?))?\]$", re.IGNORECASE)
 
 
 def plan(lines, duration=30.0, chunk=10.0, wps=2.5):
@@ -15,14 +18,32 @@ def plan(lines, duration=30.0, chunk=10.0, wps=2.5):
     lines = [l.strip() for l in lines if l.strip()]
     if not lines:
         raise ValueError("script is empty: add one narration line per shot")
-    raw = [max(1.2, len(l.split()) / wps) for l in lines]
+    # A line that is only "[pause]" or "[pause 2.5]" is a silent beat. It
+    # keeps its exact seconds (a beat you planned should not shrink when the
+    # script is scaled); speech lines share the remaining target time.
+    pauses = []
+    for line in lines:
+        m = PAUSE_RE.match(line)
+        pauses.append(float(m.group(1)) if m and m.group(1) else
+                      1.0 if m else None)
+    pause_total = sum(p for p in pauses if p is not None)
+    if pause_total >= duration:
+        raise ValueError(
+            f"pauses total {pause_total:g}s, leaving no room in a "
+            f"{duration:g}s target")
+    if all(p is not None for p in pauses):
+        raise ValueError("script is only pauses: add a narration line")
+    raw = [p if p is not None else max(1.2, len(l.split()) / wps)
+           for l, p in zip(lines, pauses)]
     total = sum(raw)
-    scale = duration / total
+    speech_raw = total - pause_total
+    scale = (duration - pause_total) / speech_raw
     shots, t = [], 0.0
-    for i, (line, r) in enumerate(zip(lines, raw), 1):
-        d = round(r * scale, 2)
+    for i, (line, r, p) in enumerate(zip(lines, raw, pauses), 1):
+        d = round(p, 2) if p is not None else round(r * scale, 2)
         shots.append({"shot": i, "start": round(t, 2), "end": round(t + d, 2),
-                      "seconds": d, "chunk": int(t // chunk) + 1, "line": line})
+                      "seconds": d, "chunk": int(t // chunk) + 1, "line": line,
+                      "pause": p is not None})
         t += d
     return shots, total
 
@@ -34,9 +55,11 @@ def ts(sec):
 
 
 def to_srt(shots):
+    # Pauses are silence, so they get no subtitle cue; renumber the rest.
+    spoken = [s for s in shots if not s.get("pause")]
     return "\n\n".join(
-        f"{s['shot']}\n{ts(s['start'])} --> {ts(s['end'])}\n{s['line']}"
-        for s in shots) + "\n"
+        f"{i}\n{ts(s['start'])} --> {ts(s['end'])}\n{s['line']}"
+        for i, s in enumerate(spoken, 1)) + "\n"
 
 
 def to_md(shots):
