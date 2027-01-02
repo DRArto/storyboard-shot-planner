@@ -7,7 +7,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 
 sys.path.insert(0, str(pathlib.Path(__file__).parents[1]))
-from shot_planner import main, plan, to_md, to_srt, ts
+from shot_planner import main, plan, resolve_wps, to_md, to_srt, ts
 
 
 class T(unittest.TestCase):
@@ -75,6 +75,39 @@ class T(unittest.TestCase):
             plan(["hello world", "[pause 30]"], duration=30)
         with self.assertRaises(ValueError):
             plan(["[pause 2]", "[pause]"], duration=30)
+
+    def test_language_profiles(self):
+        self.assertEqual(resolve_wps("english"), 2.5)
+        self.assertEqual(resolve_wps("hindi"), 2.0)
+        # An explicit pace always beats the profile.
+        self.assertEqual(resolve_wps("hindi", 3.0), 3.0)
+        with self.assertRaises(ValueError):
+            resolve_wps("klingon")
+        with self.assertRaises(ValueError):
+            resolve_wps("hindi", 0)
+        # Same words, Hindi profile: longer natural runtime.
+        line = " ".join(["shabd"] * 20)
+        _, english_raw = plan([line], duration=30,
+                              wps=resolve_wps("english"))
+        _, hindi_raw = plan([line], duration=30,
+                            wps=resolve_wps("hindi"))
+        self.assertGreater(hindi_raw, english_raw)
+
+    def test_hindi_cli_json(self):
+        with tempfile.NamedTemporaryFile(
+                "w", suffix=".txt", delete=False,
+                encoding="utf-8") as fh:
+            fh.write(" ".join(["shabd"] * 20) + "\n")
+            path = fh.name
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = main([path, "--duration", "30", "--language", "hindi",
+                         "--json"])
+        self.assertEqual(code, 0)
+        data = json.loads(out.getvalue())
+        self.assertEqual(data["language"], "hindi")
+        self.assertEqual(data["wps"], 2.0)
+        self.assertAlmostEqual(data["natural_seconds"], 10, delta=0.01)
 
     def test_cli_errors_are_clean(self):
         err = io.StringIO()
