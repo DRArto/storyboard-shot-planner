@@ -7,6 +7,25 @@ import sys
 
 PAUSE_RE = re.compile(r"^\[pause(?:\s+(\d+(?:\.\d+)?))?\]$", re.IGNORECASE)
 
+# Narration pace differs by language: Hindi voiceover typically lands
+# slower than English at the same delivery energy, so a Hindi script
+# planned at the English rate overruns its target. Profiles are starting
+# points only -- an explicit --wps always wins.
+LANGUAGE_WPS = {"english": 2.5, "hindi": 2.0}
+
+
+def resolve_wps(language="english", wps=None):
+    """Effective words-per-second: explicit --wps beats the profile."""
+    if language not in LANGUAGE_WPS:
+        raise ValueError(
+            f"unknown language {language!r}: "
+            f"choose from {', '.join(sorted(LANGUAGE_WPS))}")
+    if wps is not None:
+        if wps <= 0:
+            raise ValueError("--wps must be greater than 0")
+        return wps
+    return LANGUAGE_WPS[language]
+
 
 def plan(lines, duration=30.0, chunk=10.0, wps=2.5):
     if duration <= 0:
@@ -75,8 +94,13 @@ def main(argv=None):
     p.add_argument("--duration", type=float, default=30, help="target seconds")
     p.add_argument("--chunk", type=float, default=10,
                    help="generation chunk size in seconds")
-    p.add_argument("--wps", type=float, default=2.5,
-                   help="narration words per second")
+    p.add_argument("--language", choices=sorted(LANGUAGE_WPS),
+                   default="english",
+                   help="narration language profile (hindi plans at a "
+                        "slower default pace)")
+    p.add_argument("--wps", type=float, default=None,
+                   help="narration words per second "
+                        "(overrides the --language profile)")
     p.add_argument("--srt", help="also write subtitles to this .srt path")
     p.add_argument("--md", help="also write the shot list to this .md path")
     p.add_argument("--json", action="store_true",
@@ -89,7 +113,8 @@ def main(argv=None):
         print(f"error: cannot read {a.script}: {exc.strerror}", file=sys.stderr)
         return 2
     try:
-        shots, raw = plan(lines, a.duration, a.chunk, wps=a.wps)
+        wps = resolve_wps(a.language, a.wps)
+        shots, raw = plan(lines, a.duration, a.chunk, wps=wps)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
@@ -99,7 +124,7 @@ def main(argv=None):
                    "target. Cut words or speak faster.")
     if a.json:
         print(json.dumps({"duration": a.duration, "chunk": a.chunk,
-                          "wps": a.wps, "natural_seconds": round(raw, 2),
+                          "language": a.language, "wps": wps, "natural_seconds": round(raw, 2),
                           "warning": warning, "shots": shots}, indent=2))
     else:
         if warning:

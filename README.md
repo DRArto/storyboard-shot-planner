@@ -34,7 +34,8 @@ No install and no dependencies — you only need Python 3.9+.
 ### Options
 - `--duration SECONDS` — target video length.
 - `--chunk SECONDS` — generation chunk size (default 10).
-- `--wps N` — narration pace in words per second.
+- `--language english|hindi` — narration pace profile (English 2.5 wps, Hindi 2.0 wps, since Hindi voiceover usually lands slower).
+- `--wps N` — narration pace in words per second; overrides the `--language` profile.
 - `--srt FILE` / `--md FILE` — also write subtitles / Markdown shot list.
 - `--json` — whole plan as JSON for pipelines.
 - `python3 shot_planner.py --help` — full help. Tests: `python3 -m unittest discover -s tests -v`.
@@ -58,4 +59,4 @@ One line in the script = one shot / narration line. A line that is only `[pause]
 ## Who this helps
 Short-video creators planning before generating: stickman explainers, story Shorts, boss-battle episodes, tutorials.
 
-Roadmap: Hindi word-rate profiles, CSV storyboard import. MIT licensed.
+Roadmap: CSV storyboard import. MIT licensed.
